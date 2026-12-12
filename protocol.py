@@ -48,11 +48,15 @@ def interpret(text):
     if text.startswith("{"):
         try:
             data=json.loads(text)
+            if isinstance(data,dict) and data.get("approved") is False:
+                return "help"
+            if isinstance(data,dict) and isinstance(data.get("selection"),dict):
+                data=data["selection"]
             if isinstance(data,dict) and data.get("action")=="check_offer":
                 q=data.get("offer","")
                 if isinstance(q,str) and q in ["Merry Shipmas", "AWS", "GCP", "Azure", "GitHub Student", "compare"]:
                     zone=data.get("zone")
-                    return q+" "+(zone if zone in ("UTC","UTC+8","UTC+5:30","UTC-8") else "UTC")
+                    return q+" "+(zone if zone in ("UTC","UTC+8","UTC+5:30","UTC-8") else "UTC")+(" 核查" if data.get("language")=="zh" else "")
         except ValueError:
             pass
     return text
@@ -66,7 +70,7 @@ def offer_picker(zh):
                         "options":[{"value":v,"label":v if v!="compare" else ("对比全部云额度" if zh else "Compare cloud offers")} for v in labels]},
                        {"name":"zone","kind":"select","label":"时区" if zh else "UTC offset",
                         "options":[{"value":v,"label":v} for v in zones]}],
-             "submit_cta":{"label":"查官网" if zh else "Check live terms","selection":{"action":"check_offer"}}}
+             "submit_cta":{"label":"查官网" if zh else "Check live terms","selection":{"action":"check_offer","language":"zh"} if zh else {"action":"check_offer"}}}
     return MetadataContent(type="metadata", metadata={"card_protocol_version":"1",
              "requires_card_interaction":"true","card_kind":"form",
              "card_payload":json.dumps(payload,ensure_ascii=False)})

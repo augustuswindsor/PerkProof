@@ -65,6 +65,13 @@ class Facts(unittest.TestCase):
             self.assertEqual(json.loads(m["card_payload"])["fields"][0]["name"],"offer")
         self.assertEqual(interpret('{"action":"check_offer","offer":"AWS","zone":"UTC+8"}'),"AWS UTC+8")
         self.assertEqual(interpret("@PerkProof Merry Shipmas"),"Merry Shipmas")
+    def test_official_playground_result(self):
+        response={"selection":{"offer":"Merry Shipmas","zone":"UTC+8","action":"check_offer"},"approved":True}
+        self.assertEqual(interpret(json.dumps(response)),"Merry Shipmas UTC+8")
+        response["selection"]["language"]="zh"
+        self.assertIn("核查",interpret(json.dumps(response)))
+        response["approved"]=False
+        self.assertEqual(interpret(json.dumps(response)),"help")
 
 
 class Workflow(unittest.IsolatedAsyncioTestCase):

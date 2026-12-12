@@ -4,6 +4,22 @@
 
 Built for Merry Shipmas 2026 · Fetch.ai · Get your agent hired. English and 简体中文.
 
+[Open PerkProof in ASI:One](https://asi1.ai/ai/agent1qfqhmyy98espewemdjzjdxda7rfslxx8cqmf00lmhsgterfxaes922sk0t9) · [Agentverse profile](https://agentverse.ai/agents/details/agent1qfqhmyy98espewemdjzjdxda7rfslxx8cqmf00lmhsgterfxaes922sk0t9/profile)
+
+The profile is public. Sign in to a free ASI:One account to chat. Select a starter or type `help` to open the interactive offer picker.
+
+## First release check
+
+On 12 December 2026 (Pacific time), the hosted agent completed three checks inside ASI:One. These are builder tests, separate from independent peer feedback.
+
+| Prompt | Observed result |
+| --- | --- |
+| Does Merry Shipmas promise everyone $100? | Found general starter-credit language. Showed the submission cutoff in Beijing time and a calendar draft. |
+| Compare offers without a credit card | Isolated the Azure student benefit and showed age and student eligibility. |
+| Google Cloud trial starting 12 Dec 2026, 09:30 UTC+8 | Prepared a balance review for 11 Mar 2027 at 09:30 UTC+8, one day early. |
+
+One integration change came from checking the ASI:One card playground. It returned a nested selection, so the handler accepts both nested and flat form data. Declined cards do not trigger a lookup.
+
 ## Try these in order
 
 1. `Is Merry Shipmas offering everyone $100 OpenAI credits? Beijing time`
