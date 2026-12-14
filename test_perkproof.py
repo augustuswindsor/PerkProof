@@ -16,6 +16,7 @@ from protocol import receive, interpret, offer_picker, telemetry_payload, CHAT
 AT=datetime(2026,12,12,14,tzinfo=timezone.utc)
 EVENT="Merry Shipmas. Community Cup $100. Partner perks and starter credits unlock inside app.merryshipmas.com once you pick a challenge. Sponsor OpenAI."
 RULES="Merry Shipmas 2026. Submit closes Sun 20 Dec 07:59 UTC."
+VENUE=" Builder credits. OpenAI offers USD 100 in API credits only to builders who check in at the San Francisco venue."
 DATA={"event":EVENT,"rules":RULES,
       "aws":"Up to $200 in credits for new customers. You get $100 in credits immediately. Earn up to $100 more. The account closes on its own 6 months after you open it.",
       "gcp":"$300 Welcome credit to spend over 90 days. You must provide a credit card or other payment method.",
@@ -24,6 +25,12 @@ DATA={"event":EVENT,"rules":RULES,
 
 
 class Facts(unittest.TestCase):
+    def test_venue_requires_explicit_checkin(self):
+        self.assertEqual(parse("rules",RULES+" Hubs include San Francisco. OpenAI sponsor. Prize USD 100.")["condition"],"")
+        changed=parse("rules",RULES+VENUE.replace("San Francisco","London").replace("100","125"))
+        self.assertEqual((changed["status"],changed["condition"],changed["amount"]),("venue_only","London","$125"))
+        no_gate=parse("rules",RULES+VENUE.replace("only to builders","to builders"))
+        self.assertEqual(no_gate["status"],"review")
     def test_disjoint_prize_and_sponsor(self):
         proof=parse("event",EVENT)
         self.assertEqual(proof["status"],"generic")
@@ -84,6 +91,36 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
         return parse(k,self.data[k])
     async def ask(self,q):
         return await answer(q,self.state,self.fetch,AT)
+    async def test_rules_win_over_listing(self):
+        self.data["event"]="Merry Shipmas. Everyone gets $100 in OpenAI API credits."
+        self.data["rules"]=RULES+VENUE+" For Luxor, get USD 250."
+        r=await self.ask("Is Merry Shipmas giving everyone $100? UTC+8")
+        self.assertIn("Online-only builders are ineligible",r)
+        self.assertIn("$100 OpenAI API",r)
+        self.assertIn("San Francisco venue",r)
+        self.assertIn("rules#claiming-a-prize",r)
+        self.assertIn("15:59 UTC+08:00",r)
+        self.assertNotIn("Luxor",r)
+        self.assertNotIn("Everyone gets",r)
+        self.assertIn("旧金山",await self.ask("只在线上参加呢？"))
+    async def test_rule_change_and_source_loss(self):
+        await self.ask("Shipmas")
+        self.data["rules"]+=VENUE
+        out=await self.ask("recheck")
+        self.assertIn("Rules · Changed",out)
+        self.assertNotIn("Unchanged",out)
+        self.assertIn("Unchanged",await self.ask("recheck"))
+        self.data["event"]="missing listing"
+        self.assertIn("San Francisco",await self.ask("recheck"))
+        self.data["rules"]="missing rules"
+        self.assertNotIn("Unchanged",await self.ask("recheck"))
+        self.assertEqual(self.state["history"]["rules"]["status"],"venue_only")
+    async def test_rules_do_not_depend_on_date(self):
+        self.data["rules"]="Merry Shipmas"+VENUE
+        out=await self.ask("Merry Shipmas 线上可以领吗")
+        self.assertIn("仅线上参赛不符合条件",out)
+        self.assertIn("未核实作品截止",out)
+        self.assertNotIn("calendar.google",out)
     async def test_event_and_calendar(self):
         msg=await self.ask("Merry Shipmas 100 美元？北京时间")
         self.assertIn("未核实 $100",msg)
@@ -161,6 +198,16 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(CHAT.version,"0.3.0")
     async def fake_engine(self,q,state):
         return await answer(q,state,self.fetch,AT)
+
+    async def test_preview_does_not_report_or_persist_a_test(self):
+        ctx=SimpleNamespace(send=AsyncMock(),storage=unittest.mock.Mock())
+        msg=ChatMessage(timestamp=AT,msg_id=uuid4(),content=[TextContent(type="text",text="@perkproof /preview Merry Shipmas")])
+        with patch("protocol.track") as track, patch("protocol.answer",side_effect=self.fake_engine):
+            await receive(ctx,"test-user",msg)
+        track.assert_not_called()
+        self.assertFalse(ctx.storage.mock_calls)
+        self.assertIn("no usage ping",ctx.send.await_args.args[1].content[0].text)
+        self.assertIn("unconfirmed",ctx.send.await_args.args[1].content[0].text)
 
 
 if __name__=="__main__":

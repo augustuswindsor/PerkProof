@@ -53,7 +53,7 @@ def clean(raw):
 def download(key):
     start = time.monotonic()
     with requests.get(SOURCES[key], timeout=(3, 4), stream=True, allow_redirects=False,
-                      headers={"User-Agent": "Mozilla/5.0 (compatible; PerkProof/1.0)",
+                      headers={"User-Agent": "Mozilla/5.0 (compatible; PerkProof/2.0)",
                                "Accept-Language": "en-US,en;q=0.9"}) as r:
         if r.status_code != 200 or "html" not in r.headers.get("Content-Type", "").lower():
             raise ValueError("Unverified response")
@@ -79,16 +79,32 @@ def make_deadline(text):
         return ""
 
 
+def event_terms(text):
+    """Read the OpenAI clause only. A hub list, sponsor logo or prize isn't a credit."""
+    section = match(r"\bbuilder credits\b[.:\s]+(.{1,720})", text)
+    if not section:
+        return {}
+    clause = match(r"\bOpenAI\s+offers\s+(?:USD\s*|\$)([\d,]+)\s+in\s+API credits?\b[^.!?]{0,130}", section[1])
+    if not clause:
+        return {}
+    phrase = clause[0].strip()
+    gate = match(r"only to builders who check in at the ([A-Za-z][A-Za-z .'-]{1,45}?) venue$", phrase)
+    return {"status":"venue_only" if gate else "review",
+            "amount":"$"+clause[1], "condition":gate[1] if gate else "",
+            "evidence":phrase}
+
+
 def parse(key, text):
     """Return normalized evidence. A broken selector can never validate an offer."""
     proof = {"source": key, "at": now().isoformat(), "amount": "", "condition": "",
              "term": "", "deadline": "", "evidence": "", "status": "unknown",
              "card": "", "extra": "", "limit": ""}
     if key == "rules":
-        if "Merry Shipmas" in text:
+        if match(r"Merry Shipmas", text):
             proof["deadline"] = make_deadline(text)
             if proof["deadline"]:
                 proof.update(status="verified", evidence=match(r"submit closes.{1,45}?UTC", text)[0])
+            proof.update(event_terms(text))
         return proof
     if key == "event":
         if not match(r"Merry Shipmas", text):

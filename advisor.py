@@ -41,6 +41,14 @@ def summary(p, zh, asked):
         return tr("网页内容不足，无法核实金额。请查看下方官方页面。","No reliable match on the live page. Check the source below.")
     if key=="event":
         claim = asked or "$100"
+        if state=="venue_only":
+            venue=p["condition"]
+            city="旧金山" if venue.casefold()=="san francisco" else venue
+            return tr(f"仅线上参赛不符合条件。{amount} 的 OpenAI API 额度要求在{city}会场签到。选赛道或交作品都不能代替签到。",
+                      f"Online-only builders are ineligible. The {amount} OpenAI API credit requires check-in at the {venue} venue. Picking a challenge or submitting a project does not qualify on its own.")
+        if state=="rule_review":
+            return tr("主办方列出了 OpenAI 额度。请核对下方资格条款，暂不能确认线上参与者可领。",
+                      "The rules mention OpenAI credits. Check the eligibility clause below before assuming online access.")
         if state=="review":
             return tr("页面出现限制或撤销字样，需要人工查看上下文。","The offer has a possible restriction or withdrawal. Review the exact wording.")
         if state=="named":
@@ -140,7 +148,7 @@ async def answer(query, state, fetch=get_source, at=None):
         return tr("已清除比较记录。","Cleared your comparison history.")
     keys=choose(q)
     repeat=bool(match(r"recheck|refresh|compare again|what changed|check again|changes?\??$|复查|再查|有变|更新|变动",q))
-    if not keys and (repeat or match(r"deadline|calendar|remind|again|changed|when|截止|提醒|日历|时间|20\d\d-\d\d-\d\d",q)) and "://" not in q:
+    if not keys and (repeat or match(r"deadline|calendar|remind|again|changed|when|online|eligible|线上|资格|截止|提醒|日历|时间|20\d\d-\d\d-\d\d",q)) and "://" not in q:
         keys=state.get("last",[])
     if not keys:
         return help_text(zh)
@@ -154,12 +162,22 @@ async def answer(query, state, fetch=get_source, at=None):
     summaries=[]
     history=state.setdefault("history",{})
     checked=[]
+    same_event="event" in keys and all(history.get(k)==facts(found[k]) for k in ("rules","event"))
     for key in keys:
         p=found[key].copy()
+        cited=key
+        if key=="event" and found["rules"]["status"] in ("venue_only","review"):
+            # Use the eligibility source even if the listing has older or broader wording.
+            p.update(facts(found["rules"]))
+            if p["status"]=="review":
+                p["status"]="rule_review"
+            cited="rules"
         if key=="event" and p["status"]=="generic" and not asked:
             asked="$100"
         label=LABEL[key]
         lines=[f"**{label}**",summary(p,zh,asked)]
+        if key=="event" and found["rules"]["status"] in ("unknown","offline"):
+            lines.append(tr("本次未能核实主办方资格规则。","Could not verify the official eligibility rules on this check."))
         for source in ([key,"rules"] if key=="event" else [key]):
             proof=found[source]
             if proof["status"] not in ("offline","unknown"):
@@ -167,16 +185,24 @@ async def answer(query, state, fetch=get_source, at=None):
                     checked.append(proof["at"])
                 prev=history.get(source)
                 diff=difference(proof,prev,zh)
-                if diff and (repeat or facts(proof)!=prev) and not (source=="rules" and prev==facts(proof)):
-                    lines.append(("📅 " if source=="rules" else "")+diff)
+                if diff and facts(proof)!=prev:
+                    origin=tr("规则","Rules") if source=="rules" else ("Luma" if source=="event" else "")
+                    lines.append((origin+" · " if origin else "")+diff)
+                elif repeat and source==cited and diff and key!="event":
+                    lines.append(diff)
                 history[source]=facts(proof)
-            if source==key and proof["evidence"]:
+            if source==cited and proof["evidence"]:
                 safe=re.sub(r"[\[\]<>*_~\\]", "",proof["evidence"])[:180]
                 lines.append("“"+safe+"”")
+        if key=="event" and repeat and all(found[k]["status"] not in ("unknown","offline") for k in ("rules","event")):
+            if same_event:
+                lines.append(tr("和上次核查相同。","Unchanged since your last check."))
         names={"event":"Luma","aws":"AWS","azure":"Microsoft","student":"GitHub Education","gcp":"Google Cloud"}
         ref=f"[{names[key]}]({SOURCES[key]})"
         if key=="event":
-            ref+=f" · [Rules]({SOURCES['rules']}) · [Dashboard](https://app.merryshipmas.com/ms/build)"
+            ref=f"[Builder Rules]({SOURCES['rules']}#claiming-a-prize) · {ref}"
+            if cited!="rules":
+                ref+=" · [Dashboard](https://app.merryshipmas.com/ms/build)"
             p["deadline"]=found["rules"]["deadline"]
         if p["status"] not in ("offline","unknown"):
             ref+=" · #"+fingerprint(p)

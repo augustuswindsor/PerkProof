@@ -88,10 +88,15 @@ async def receive(ctx: Context, sender: str, msg: ChatMessage):
     if not body:
         return
     query=interpret(body)
-    track(sender)
+    # Regression checks from the published entry point must not count as event users.
+    preview = query.casefold().startswith("/preview ")
+    if preview:
+        query = query[9:].strip()
+    else:
+        track(sender)
     key=conversation_key(sender)
     try:
-        state=ctx.storage.get(key) or {}
+        state={} if preview else ctx.storage.get(key) or {}
     except Exception:
         state={}
     try:
@@ -100,7 +105,9 @@ async def receive(ctx: Context, sender: str, msg: ChatMessage):
         response=("这次未能生成核查报告，请稍后重试。" if re.search("[一-鿿]",query)
                   else "Check incomplete. Please retry in a moment.")
     try:
-        if state:
+        if preview:
+            response="**Preview · no usage ping**\n\n"+response
+        elif state:
             ctx.storage.set(key,state)
         else:
             ctx.storage.remove(key)
